@@ -14,9 +14,11 @@ int s = 12;
 int sides = s*s*3 - 2;
 float molecule_rad = 0.002f;
 
+float jarvisMakeThisFluidViscous = -10.0f;
+
 float cube_len = 2.0f;
 
-float spawn_cube_len = 0.1f;
+float spawn_cube_len = 0.4f;
 
 float splitCells = 40;
 float gridCells = std::pow(splitCells, 3);
@@ -39,6 +41,7 @@ class Molecule {
         float b;
         float density;
         float pressure;
+        glm::vec3 viscosityForce;
 };
 
 std::vector<Molecule> molecules;
@@ -214,6 +217,7 @@ bool eComp(std::pair<int, int> a, std::pair<int, int> b) {
 
 float MoleculeDPNeighborTraversal(int molInd, int cellInd, float density, const std::vector<int>& startIndices, const std::vector<std::pair<int, int>>& gridMap) {
     Molecule& mol = molecules[molInd];
+    glm::vec3 viscosityForceIThink;
 
     // clamp
     int first = std::min((int)gridCells, std::max(cellInd - 1, 0));
@@ -229,8 +233,16 @@ float MoleculeDPNeighborTraversal(int molInd, int cellInd, float density, const 
 
         // density: sum of mass weighted by distance of each molecule within radius, use pol6 kernel
         if (mag < smoothing_rad*smoothing_rad) {
-            density += POLY6 * (smoothing_rad*smoothing_rad - mag)*(smoothing_rad*smoothing_rad - mag)*(smoothing_rad*smoothing_rad - mag);
+            float diff = smoothing_rad*smoothing_rad - mag;
+
+            density += POLY6 * powf(diff, 3);
+            
+            // TODO: add to viscosity force, then put into smoothing kernel, spiky?
+            float vw = POLY6 * powf(diff, 3);
+            glm::vec3 velVec((otherMol.velX + mol.velX), (otherMol.velY + mol.velY), (otherMol.velZ + mol.velZ));
+            mol.viscosityForce += velVec * 0.5f * vw * jarvisMakeThisFluidViscous;
         };
+
         mol.density = density;
 
         if (mol.density == 0.0f) {
@@ -510,6 +522,8 @@ int main()
 
             int firstCellInd = gridMap[i].first;
 
+            molecules[gridMap[i].second].viscosityForce = glm::vec3(0.0f, 0.0f, 0.0f);
+
             for (int a = -1; a <= 1; a++) {
                 for (int b = -1; b <= 1; b++) {
                     int n = firstCellInd + a*powf(splitCells, 2) + b*splitCells;
@@ -598,6 +612,10 @@ int main()
                     };
                 }
             };
+
+            ux += mol.viscosityForce.x;
+            uy += mol.viscosityForce.y;
+            uz += mol.viscosityForce.z;
 
             // add to x by multiplying each unit vector by accel due to pressure found
             if (mol.density != 0.0f) {
