@@ -9,12 +9,15 @@
 #include <random>
 #include <map>
 #include <utility>
+#define GLT_IMPLEMENTATION
+#define GLT_MANUAL_VIEWPORT
+#include "gltext.h"
 
 int s = 12;
 int sides = s*s*3 - 2;
 float molecule_rad = 0.002f;
 
-float jarvisMakeThisFluidViscous = -10.0f;
+float jarvisMakeThisFluidViscous = -2.0f;
 
 float cube_len = 2.0f;
 
@@ -180,7 +183,43 @@ void addMolecule() {
     };
 };
 
-void mouse_data(GLFWwindow* window) {
+// void displaceMolecules(const std::vector<std::pair<int, int>>& gridMap, const std::vector<int>& startIndices) {
+//     glm::vec3 pos = glm::vec3{1.0f, -1.9f, 1.0f};
+
+//     int firstCellInd = gridMap[10].first;
+
+//     for (int a = -1; a <= 1; a++) {
+//         for (int b = -1; b <= 1; b++) {
+//             int n = firstCellInd + a*powf(splitCells, 2) + b*splitCells;
+
+//             int first = std::min((int)gridCells, std::max(n - 1, 0));
+//             int last = std::max(0, std::min((int)gridCells, n + 2));
+
+//             for (int j = startIndices[first]; j < startIndices[last]; j++) {
+//                 Molecule& otherMol = molecules[gridMap[j].second];
+
+//                 float dx = pos[0] - otherMol.x;
+//                 float dy = pos[1] - otherMol.y;
+//                 float dz = pos[2] - otherMol.z;
+
+//                 float rad = sqrt(dx*dx + dy*dy + dz*dz);
+
+//                 // if radius too big continue
+//                 if (rad > 0.4f || rad < 0.0000001f) {
+//                     continue;
+//                 };
+
+//                 // displace all molecules
+//                 glm::vec3 ptp = 10.0f * glm::vec3{pos[0] - otherMol.x, pos[1] - otherMol.y, pos[2] - otherMol.z};
+//                 otherMol.x += ptp[0];
+//                 otherMol.y += ptp[1];
+//                 otherMol.z += ptp[2];
+//             }
+//         }
+//     }
+// };
+
+void mouse_data(GLFWwindow* window, const std::vector<std::pair<int, int>>& gridMap, const std::vector<int>& startIndices) {
     if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS) {
         camPos += glm::normalize(glm::cross(camFront, camUp)) * 0.01f;
     }
@@ -208,8 +247,11 @@ void mouse_data(GLFWwindow* window) {
     if (glfwGetKey(window, GLFW_KEY_E) == GLFW_PRESS) {
         addMolecule();
     }
-};
 
+    // if (glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS) {
+    //     displaceMolecules(gridMap, startIndices);
+    // }
+};
 // sort vector of key and molecule pairs
 bool eComp(std::pair<int, int> a, std::pair<int, int> b) {
     return a.first < b.first;
@@ -265,7 +307,7 @@ int main()
 
     GLFWwindow* window = glfwCreateWindow(800, 800, "my program", NULL, NULL);
     if (window == NULL) {
-        // std::cout << "no window :(" << std::endl;
+        std::cout << "no window :(" << std::endl;
         glfwTerminate();
         return -1;
     }
@@ -273,7 +315,7 @@ int main()
     glfwMakeContextCurrent(window);
 
     // hide cursor
-    glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+    //glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
     // call process_mouse_data whenever mouse moves
     glfwSetCursorPosCallback(window, cursor_data);
 
@@ -285,6 +327,14 @@ int main()
     int fbWidth, fbHeight;
     glfwGetFramebufferSize(window, &fbWidth, &fbHeight);
     glViewport(0, 0, fbWidth, fbHeight);
+
+    gltViewport(fbWidth, fbHeight);
+
+    // text stuff
+    gltInit();
+    GLTtext* text = gltCreateText();
+
+    GLTtext* testText = gltCreateText();
 
     glEnable(GL_DEPTH_TEST);    
 
@@ -416,8 +466,21 @@ int main()
 
     glBindVertexArray(0);
 
+    double lastTime = 0.0f;
+    int secsPassed = 0;
+    int frames = 0;
+
+    gltSetText(text, (" fps: " + std::to_string(secsPassed)).c_str());
+
     while (!glfwWindowShouldClose(window)) {   
-        float timeVal = glfwGetTime();
+        frames++;
+        double timeVal = glfwGetTime() - lastTime;
+        if (timeVal >= 1.0f) {
+            lastTime = glfwGetTime();
+            secsPassed++;
+            gltSetText(text, (" fps: " + std::to_string(frames)).c_str());
+            frames = 0;
+        };
 
         // vector of grid key, molecule index
         std::vector<std::pair<int, int>> gridMap;
@@ -454,12 +517,6 @@ int main()
 
         // sort gridKey, Molecule pairs
         sort(gridMap.begin(), gridMap.end(), eComp);
-
-        // std::cout << "\n debug: \n";
-
-        // for (auto a : gridMap) {
-        //     std::cout << a.first;
-        // }
 
         // store start indices
         std::vector<int> startIndices;
@@ -631,8 +688,6 @@ int main()
         };
 
         // apply forces
-        float molMass = 1.0f;
-
         for (int i = 0; i < molecules.size(); i++) {
             // apply density/pressure to molecule
             Molecule& mol = molecules[i];
@@ -657,7 +712,7 @@ int main()
         };
 
         glUseProgram(shaderProgram);
-        mouse_data(window);
+        mouse_data(window, gridMap, startIndices);
         
         glm::mat4 view = glm::lookAt(camPos, camPos + camFront, camUp);
         glm::mat4 projection = glm::perspective(glm::radians(60.0f), (float)fbWidth / fbHeight, 0.01f, 100.0f);
@@ -671,6 +726,12 @@ int main()
         glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
+        // draw text
+        gltBeginDraw();
+        gltDrawText2D(text, 1.0f, 1.0f, 4.0f);
+        gltEndDraw();
+
+        // bind
         glUseProgram(shaderProgram);
         glBindVertexArray(VAO);
 
